@@ -7,7 +7,7 @@
 | 木片档案 | 管理左右手和卡耳宽度，查原有配套。 |
 | 模拟击音 | 输入低频占比和 12 个包络读数，异步判断清晰、抖响或闷。 |
 | 配片试替 | 单片合格、左右安装匹配且低频差不超过夹座约定值。 |
-| 独立复听 | 检查双击及重测差异，失败保留旧两件，通过才更改现用序号。 |
+| 独立复听 | 两路物理拾音通道同次拟合，认出左右后检查双击及重测差异，失败保留旧两件，通过才更改现用序号。 |
 
 ```sh
 cp .env.example .env
@@ -27,6 +27,8 @@ docker compose exec -T backend python -m scripts.seed_demo
 
 模型提取低频、峰值、归一化峰位、尾段能量分数与尾段摆动量，标准化后用 sklearn RBF SVM，`C=4`。训练依赖三类共至少 30 条，演示为 72 条，固定历史可重算。复听要求对单片试敲值的误差不超过 0.05，也需要两片低频差在夹座门限内。
 
-接口为 `GET /plates`、`GET /clapper-sets/{id}`、`POST /plates/{id}/strikes`、`GET /strikes/{id}`、`POST /clapper-sets/{id}/pairs`、`GET /listening-pairs/{id}` 和 `POST /listening-pairs/{id}/relisten`。
+复听台两路拾音线可能接反。提交复听时按物理通道 1、2 各给一组低频与 12 点包络，后端用同一次拟合的分类器同时给两路复听包络和两片试敲打三类判分。只有两路都判清晰、每路在判分空间里有唯一最近试敲且两片试敲手别不同，才按认出的左右（`straight`/`swapped`）把物理通道映射回左右手，再走原复听验收；任一条不满足即归属不明，保留旧片、单子保持 `listening`。计算失败落 `failed` 记录并保留原通道包络，可用同一批包络重试，不触发换片；单子一旦 `installed`，后续提交直接 409，不重复换片。重录与换片在同一事务内对复听单和夹座加行级锁，按入账先后串行，旧判分不会在重录后放行。
 
-角色在 `core/access.py`、`migrations/001_core.sql` 和路由，音质分类及配片状态在 `migrations/020_strike_stand.sql` 至 `040_independent_listen.sql`、`domain/strike_svm.py`、`domain/pairing.py` 与 `domain/listening.py`。五服务为 Nginx、FastAPI、Python worker、PostgreSQL、Redis。领域实现与迁移在 `backend/domain/`、`backend/migrations/`，配置见 `.env.example`。机外部署换独立口令；重置演示用 `docker compose down -v --remove-orphans`。MIT License。
+接口为 `GET /plates`、`GET /clapper-sets/{id}`、`POST /plates/{id}/strikes`、`GET /strikes/{id}`、`POST /clapper-sets/{id}/pairs`、`GET /listening-pairs/{id}` 和 `POST /listening-pairs/{id}/relisten`。复听单查询返回每次复听的原通道包络、三类判分、最近试敲与认出的手别。
+
+角色在 `core/access.py`、`migrations/001_core.sql` 和路由，音质分类及配片状态在 `migrations/020_strike_stand.sql` 至 `050_relisten_rewire.sql`、`domain/strike_svm.py`、`domain/pairing.py` 与 `domain/listening.py`。五服务为 Nginx、FastAPI、Python worker、PostgreSQL、Redis。领域实现与迁移在 `backend/domain/`、`backend/migrations/`，配置见 `.env.example`。机外部署换独立口令；重置演示用 `docker compose down -v --remove-orphans`。MIT License。
